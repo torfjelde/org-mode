@@ -660,7 +660,7 @@ overlay face is set to `org-latex-preview-processing-face'."
          (concat (propertize "! " 'face '(bold error))
                  (substring (replace-regexp-in-string "[\n\r\t ]+" " " errors) 2)))))
     (unless (overlay-get ov 'org-view-text) ;Live previewing this element, update in background
-      (when image-display (overlay-put ov 'display image-display))
+      (overlay-put ov 'display image-display)
       (overlay-put ov 'face (overlay-get ov 'org-hidden-face)))
     (run-hook-with-args 'org-latex-preview-overlay-update-functions ov)))
 
@@ -3091,7 +3091,11 @@ tests with the output of dvisvgm."
             ;; it and leave the LaTeX fragment without an image overlay.
             ;; This also works better with other parts of the system, such as
             ;; the display of errors.
-            (delete-file path)
+            (progn
+              (delete-file path)
+              (plist-put svg-fragment :path nil)
+              (unless (plist-get svg-fragment :errors)
+                (plist-put svg-fragment :errors "Empty SVG image produced.")))
           (while (search-forward org-latex-preview--svg-fg-standin nil t)
             (replace-match "currentColor" t t))
           (write-region nil nil path nil 0))))))
@@ -3142,19 +3146,23 @@ If this is an export run, images will only be cached, not placed."
                when (overlay-buffer ov)
                do (org-latex-preview--update-overlay
                    ov
-                   (org-latex-preview--cache-image
-                    (plist-get fragment-info :key)
-                    image-file
-                    (org-latex-preview--display-info
-                     extended-info fragment-info)
-                    cache-location))))))
+                   (let ((info (org-latex-preview--display-info
+                                extended-info fragment-info)))
+                     (if image-file
+                         (org-latex-preview--cache-image
+                          (plist-get fragment-info :key)
+                          image-file info cache-location)
+                       ;; Failed or empty output has useful diagnostics,
+                       ;; but no image to copy into the cache.
+                       (cons nil info))))))))
       (dolist (fragment-info fragments)
-        (org-latex-preview--cache-image
-         (plist-get fragment-info :key)
-         (plist-get fragment-info :path)
-         (org-latex-preview--display-info
-          extended-info fragment-info)
-         cache-location)))))
+        (when-let* ((path (plist-get fragment-info :path)))
+          (org-latex-preview--cache-image
+           (plist-get fragment-info :key)
+           path
+           (org-latex-preview--display-info
+            extended-info fragment-info)
+           cache-location))))))
 
 (defconst org-latex-preview--cache-name "LaTeX preview cached image data"
   "The name used for Org LaTeX Preview objects in the org-persist cache.")
